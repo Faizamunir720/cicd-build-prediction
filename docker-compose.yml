@@ -1,0 +1,14 @@
+# Part (b): run the inference container with the test data mounted in
+# and the prediction results written back to the host.
+#
+# DOCKERHUB_USER and IMAGE_TAG are set by Jenkins / GitHub Actions.
+# Run locally with:  docker compose up --build
+
+services:
+  predictor:
+    build: .
+    image: ${DOCKERHUB_USER:-local}/cicd-build-predictor:${IMAGE_TAG:-latest}
+    container_name: cicd-build-predictor
+    volumes:
+      - ./test/input:/input/data:ro   # host test samples  -> model input
+      - ./test/output:/output         # predictions.csv   -> host
