@@ -1,0 +1,97 @@
+# Part (d): the same CI/CD pipeline with GitHub Actions
+#
+# Repository secrets needed (Settings -> Secrets and variables -> Actions):
+#   DOCKERHUB_USERNAME  = your Docker Hub username
+#   DOCKERHUB_TOKEN     = a Docker Hub access token
+
+name: CI/CD - Build Failure Prediction
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:          # also allows a manual "Run workflow" button
+
+env:
+  IMAGE_NAME: cicd-build-predictor
+  IMAGE_TAG: ${{ github.run_number }}
+
+jobs:
+
+  build:
+    name: Build Docker Image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Build the image from the Dockerfile
+        run: docker build -t $IMAGE_NAME:$IMAGE_TAG .
+
+      - name: Save the image to a file
+        run: docker save $IMAGE_NAME:$IMAGE_TAG -o image.tar
+
+      - name: Pass the image to the next job
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-image
+          path: image.tar
+          retention-days: 1
+
+  push:
+    name: Push Docker Image
+    runs-on: ubuntu-latest
+    needs: build              # runs only after "build" succeeds
+    steps:
+      - name: Download the built image
+        uses: actions/download-artifact@v4
+        with:
+          name: docker-image
+
+      - name: Load the image
+        run: docker load -i image.tar
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Tag and push the image
+        env:
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          docker tag $IMAGE_NAME:$IMAGE_TAG $DOCKERHUB_USER/$IMAGE_NAME:$IMAGE_TAG
+          docker tag $IMAGE_NAME:$IMAGE_TAG $DOCKERHUB_USER/$IMAGE_NAME:latest
+          docker push $DOCKERHUB_USER/$IMAGE_NAME:$IMAGE_TAG
+          docker push $DOCKERHUB_USER/$IMAGE_NAME:latest
+
+  deploy:
+    name: Deploy Application
+    runs-on: ubuntu-latest
+    needs: push               # runs only after "push" succeeds
+    steps:
+      - name: Check out the code (for docker-compose.yml and test data)
+        uses: actions/checkout@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Pull and run the container with Docker Compose
+        env:
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          mkdir -p test/output
+          docker compose pull
+          docker compose up --no-build --abort-on-container-exit --exit-code-from predictor
+          echo "===== First 10 predictions ====="
+          head -n 11 test/output/predictions.csv
+          docker compose down
+
+      - name: Save predictions.csv as a downloadable result
+        uses: actions/upload-artifact@v4
+        with:
+          name: predictions
+          path: test/output/predictions.csv
