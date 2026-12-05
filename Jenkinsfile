@@ -10,7 +10,7 @@ pipeline {
     agent any
 
     environment {
-        DOCKERHUB_USER = 'your-dockerhub-username'      // <-- change this
+        DOCKERHUB_USER = 'faizamunir'      // <-- change this
         IMAGE_NAME     = 'cicd-build-predictor'
         IMAGE_TAG      = "${env.BUILD_NUMBER}"          // a new tag for every build
         FULL_IMAGE     = "${DOCKERHUB_USER}/${IMAGE_NAME}"
